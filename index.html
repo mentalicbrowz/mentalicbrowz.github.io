@@ -5832,6 +5832,7 @@ const say=t=>$('swMsg').textContent=t;
  const [A,U,F]=await Promise.all(['app','auth','firestore'].map(n=>import(SDK+n+'.js')));
  const app=A.initializeApp(window.MB_FIREBASE,'shared');
  const auth=U.getAuth(app),db=F.getFirestore(app);
+ window.__mbFB={U,F,auth,db};dispatchEvent(new Event('mb-fb'));
  let stop=null;
  const fail=e=>say('Something went wrong: '+(e.code||e.message));
  const acc=document.createElement('div');acc.className='section';
@@ -5847,7 +5848,7 @@ const say=t=>$('swMsg').textContent=t;
   if(gMode==='up'&&!name)return gMsg('Enter your name.');
   gq('gGo').disabled=true;gMsg('');
   try{
-   if(gMode==='up'){const c=await U.createUserWithEmailAndPassword(auth,email,pw);await U.updateProfile(c.user,{displayName:name});paint(auth.currentUser);U.sendEmailVerification(c.user).catch(()=>{})}
+   if(gMode==='up'){const c=await U.createUserWithEmailAndPassword(auth,email,pw);await U.updateProfile(c.user,{displayName:name});paint(auth.currentUser);if(window.__mbSaveProfile)window.__mbSaveProfile(auth.currentUser);U.sendEmailVerification(c.user).catch(()=>{})}
    else await U.signInWithEmailAndPassword(auth,email,pw);
   }catch(e){gateErr(e)}
   gq('gGo').disabled=false;
@@ -5888,5 +5889,99 @@ const say=t=>$('swMsg').textContent=t;
  };
 })().catch(()=>{say('Could not connect. Check your internet and reload.');gMsg('Could not connect. Check your internet.');gq('gGo').disabled=true;gq('gEmail').disabled=true;gq('gBtn').disabled=false;gHandlers.google=()=>location.reload()});
 }
+</script>
+<script type="module" id="mb-messages">
+if(!window.__mbFB)await new Promise(r=>addEventListener('mb-fb',r,{once:true}));
+const {U,F,auth,db}=window.__mbFB;
+const host=document.getElementById('social-chats');
+const E=(tag,css,text,attrs)=>{const n=document.createElement(tag);if(css)n.style.cssText=css;if(text!=null)n.textContent=text;if(attrs)for(const k in attrs)n.setAttribute(k,attrs[k]);return n};
+const BTN='border:1px solid var(--edge);border-radius:14px;padding:10px 14px;background:var(--panel);color:var(--text);font:inherit;font-size:15px;cursor:pointer';
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t.trim().toLowerCase())))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const names={};let me=null,unChats=null,unMsgs=null,chats=new Map(),open=null;
+async function nameOf(uid){if(names[uid])return names[uid];try{const d=await F.getDoc(F.doc(db,'users',uid));names[uid]=d.exists()?d.data().name||'Member':'Member'}catch(e){names[uid]='Member'}return names[uid]}
+window.__mbSaveProfile=async u=>{if(!u)return;try{await F.setDoc(F.doc(db,'users',u.uid),{name:(u.displayName||'Member').slice(0,60),emailHash:await sha(u.email||''),updatedAt:F.serverTimestamp()},{merge:true})}catch(e){}};
+/* overlay */
+const ov=E('div','position:fixed;inset:0;z-index:2147482000;display:none;flex-direction:column;background:var(--bg);color:var(--text);height:100dvh',null,{role:'dialog','aria-label':'Messages'});
+const head=E('div','display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 12px;border-bottom:1px solid var(--edge2)');
+const back=E('button',BTN+';min-width:44px','‹',{type:'button','aria-label':'Back'});
+const title=E('strong','flex:1;font-size:18px;color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap','Messages');
+const newBtn=E('button',BTN,'New',{type:'button'});
+head.append(back,title,newBtn);
+const body=E('div','flex:1;overflow:auto;padding:12px 14px');
+const composer=E('div','display:none;gap:8px;padding:10px 14px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--edge2)');
+const input=E('textarea','flex:1;min-height:44px;max-height:120px;padding:10px 12px;border-radius:14px;border:1px solid var(--edge);background:var(--panel);color:var(--text);font:inherit;font-size:16px;resize:none',null,{rows:'1',maxlength:'2000',placeholder:'Message','aria-label':'Message'});
+const send=E('button',BTN+';background:var(--accent);color:#1b0e09;font-weight:700','Send',{type:'button'});
+composer.append(input,send);ov.append(head,body,composer);document.body.append(ov);
+const ago=ts=>{if(!ts||!ts.toDate)return '';const d=ts.toDate(),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString([],{day:'numeric',month:'short'})};
+const stopMsgs=()=>{if(unMsgs){unMsgs();unMsgs=null}};
+function showList(){
+ stopMsgs();open=null;composer.style.display='none';newBtn.hidden=false;title.textContent='Messages';back.textContent='✕';back.setAttribute('aria-label','Close');
+ body.textContent='';
+ const rows=[...chats.values()].sort((a,b)=>(b.lastAt?.seconds||b.createdAt?.seconds||0)-(a.lastAt?.seconds||a.createdAt?.seconds||0));
+ if(!rows.length){body.append(E('p','color:var(--muted);text-align:center;margin-top:40px;line-height:1.6','No messages yet. Tap New to find someone by their email.'));return}
+ rows.forEach(c=>{
+  const other=c.members.find(m=>m!==me.uid),row=E('button','display:block;width:100%;text-align:left;padding:12px;margin-bottom:8px;border:1px solid var(--edge2);border-radius:14px;background:var(--panel);color:var(--text);font:inherit;cursor:pointer',null,{type:'button'});
+  const top=E('div','display:flex;justify-content:space-between;gap:8px'),nm=E('strong',null,'…'),tm=E('small','color:var(--muted)',ago(c.lastAt)),last=E('div','color:var(--muted);font-size:14px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',c.lastText||'Say hello');
+  top.append(nm,tm);row.append(top,last);body.append(row);
+  nameOf(other).then(n=>nm.textContent=n);row.onclick=()=>openThread(c.id,other);
+ });
+}
+function openThread(id,other){
+ open=id;stopMsgs();newBtn.hidden=true;composer.style.display='flex';back.textContent='‹';back.setAttribute('aria-label','Back');
+ title.textContent='…';nameOf(other).then(n=>{if(open===id)title.textContent=n});body.textContent='';
+ unMsgs=F.onSnapshot(F.query(F.collection(db,'chats',id,'messages'),F.orderBy('createdAt','asc'),F.limitToLast(100)),snap=>{
+  body.textContent='';
+  snap.forEach(d=>{const m=d.data(),mine=m.from===me.uid,w=E('div','display:flex;justify-content:'+(mine?'flex-end':'flex-start')+';margin-bottom:8px');
+   const b=E('div','max-width:80%;padding:9px 12px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere;background:'+(mine?'var(--accent)':'var(--panel)')+';color:'+(mine?'#1b0e09':'var(--text)'));
+   b.append(E('span',null,m.text||''),E('small','display:block;text-align:right;opacity:.65;font-size:11px;margin-top:3px',ago(m.createdAt)));w.append(b);body.append(w)});
+  body.scrollTop=body.scrollHeight;
+ },e=>{body.textContent='Could not load messages ('+(e.code||e.message)+').'});
+}
+send.onclick=async()=>{
+ const text=input.value.trim();if(!text||!open)return;send.disabled=true;
+ try{const cref=F.doc(db,'chats',open),mref=F.doc(F.collection(db,'chats',open,'messages')),b=F.writeBatch(db);
+  b.set(mref,{from:me.uid,text,createdAt:F.serverTimestamp()});
+  b.update(cref,{lastText:text.slice(0,80),lastAt:F.serverTimestamp(),lastFrom:me.uid});
+  await b.commit();input.value=''}
+ catch(e){alert('Message not sent ('+(e.code||e.message)+')')}
+ send.disabled=false;
+};
+input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send.click()}});
+back.onclick=()=>{if(open)showList();else ov.style.display='none'};
+/* find person */
+newBtn.onclick=()=>{
+ stopMsgs();body.textContent='';newBtn.hidden=true;back.textContent='‹';title.textContent='New message';
+ const em=E('input','width:100%;box-sizing:border-box;min-height:50px;padding:0 14px;border-radius:14px;border:1px solid var(--edge);background:var(--panel);color:var(--text);font:inherit;font-size:16px',null,{type:'email',inputmode:'email',autocomplete:'off',placeholder:"Their email address",'aria-label':"Their email address"});
+ const go=E('button',BTN+';width:100%;margin-top:10px;background:var(--accent);color:#1b0e09;font-weight:700','Find',{type:'button'}),res=E('div','margin-top:16px;color:var(--muted);line-height:1.5');
+ body.append(em,go,res);
+ const prevBack=back.onclick;back.onclick=()=>{back.onclick=prevBack;showList()};
+ go.onclick=async()=>{
+  const v=em.value.trim();res.textContent='';if(!v)return;go.disabled=true;
+  try{const q=await F.getDocs(F.query(F.collection(db,'users'),F.where('emailHash','==',await sha(v)),F.limit(1)));
+   if(q.empty)res.textContent='No one with that email has joined Mentalic Browz yet. Send them your app link!';
+   else{const d=q.docs[0];
+    if(d.id===me.uid)res.textContent='That is your own email.';
+    else{const nm=d.data().name||'Member';names[d.id]=nm;res.textContent='';
+     const r=E('div','display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--edge2);border-radius:14px;color:var(--text)'),mb=E('button',BTN+';background:var(--accent);color:#1b0e09;font-weight:700','Message',{type:'button'});
+     r.append(E('strong',null,nm),mb);res.append(r);
+     mb.onclick=async()=>{const id=[me.uid,d.id].sort().join('_');back.onclick=prevBack;
+      if(!chats.has(id)){try{await F.setDoc(F.doc(db,'chats',id),{members:[me.uid,d.id].sort(),createdAt:F.serverTimestamp()})}catch(e){res.textContent='Could not start chat ('+(e.code||e.message)+').';return}}
+      openThread(id,d.id)}}}
+  }catch(e){res.textContent='Search failed ('+(e.code||e.message)+').'}
+  go.disabled=false;
+ };
+};
+/* entry button in Chats */
+let entry=null;
+if(host){entry=E('button','display:none;width:calc(100% - 24px);margin:12px;padding:14px;border:1px solid var(--edge);border-radius:16px;background:var(--panel);color:var(--text);font:inherit;font-size:16px;font-weight:700;cursor:pointer;text-align:left','Messages with people  ›',{type:'button'});
+ host.prepend(entry);entry.onclick=()=>{ov.style.display='flex';showList()}}
+U.onAuthStateChanged(auth,u=>{
+ me=u;if(unChats){unChats();unChats=null}
+ chats=new Map();ov.style.display='none';stopMsgs();if(entry)entry.style.display=u?'block':'none';
+ if(!u)return;window.__mbSaveProfile(u);
+ unChats=F.onSnapshot(F.query(F.collection(db,'chats'),F.where('members','array-contains',u.uid)),snap=>{
+  chats=new Map();snap.forEach(d=>chats.set(d.id,{id:d.id,...d.data()}));if(ov.style.display==='flex'&&!open&&newBtn.hidden===false)showList();
+ },()=>{});
+});
 </script>
 </html>
