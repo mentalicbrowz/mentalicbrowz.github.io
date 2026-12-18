@@ -5778,19 +5778,54 @@ const SDK='https://www.gstatic.com/firebasejs/12.0.0/firebase-';
 
 const gate=document.createElement('div');
 gate.setAttribute('role','dialog');gate.setAttribute('aria-label','Sign in to Mentalic Browz');
-gate.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));text-align:center;background:radial-gradient(120% 90% at 50% 0,var(--edge2),var(--bg) 70%);color:var(--text);overflow:auto';
-gate.innerHTML='<img id="gLogo" alt="Mentalic Browz" style="width:min(62vw,240px);border-radius:24px;border:1px solid var(--edge)" hidden><h1 style="margin:6px 0 0;font-size:28px;color:var(--gold)">Mentalic Browz</h1><p style="margin:0;max-width:320px;color:var(--muted);line-height:1.5">Sign in to share posts and chat with Thy Prof.</p><button type="button" id="gBtn" disabled style="min-height:52px;padding:0 28px;border-radius:26px;border:1px solid var(--edge);background:var(--accent);color:#1b0e09;font:inherit;font-weight:700;font-size:17px">Connecting…</button><p id="gMsg" role="status" style="margin:0;min-height:20px;max-width:320px;font-size:14px;color:var(--muted)"></p><p style="margin:0;max-width:300px;font-size:12px;color:var(--muted)">By signing in you agree to be respectful. Abuse is not allowed.</p>';
+gate.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;padding:max(28px,env(safe-area-inset-top)) 22px max(28px,env(safe-area-inset-bottom));text-align:center;background:radial-gradient(120% 90% at 50% 0,var(--edge2),var(--bg) 70%);color:var(--text);overflow:auto';
+const FS='width:100%;min-height:50px;padding:0 14px;border-radius:14px;border:1px solid var(--edge);background:var(--panel);color:var(--text);font:inherit;font-size:16px;box-sizing:border-box';
+const BS='width:100%;min-height:52px;border-radius:26px;border:1px solid var(--edge);font:inherit;font-weight:700;font-size:17px;cursor:pointer';
+gate.innerHTML='<img id="gLogo" alt="Mentalic Browz" style="width:min(48vw,180px);border-radius:24px;border:1px solid var(--edge);margin-top:18px" hidden><h1 style="margin:2px 0 0;font-size:26px;color:var(--gold)">Mentalic Browz</h1><p id="gTag" style="margin:0 0 8px;max-width:300px;color:var(--muted);line-height:1.5">Welcome. Sign in or create an account to continue.</p>'
++'<div id="gHome" style="display:flex;flex-direction:column;gap:12px;width:100%;max-width:340px">'
++'<button type="button" id="gEmail" disabled style="'+BS+';background:var(--accent);color:#1b0e09">Sign in</button>'
++'<button type="button" id="gBtn" disabled style="'+BS+';background:transparent;color:var(--text)">Continue with Google</button>'
++'<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px;padding-top:16px;border-top:1px solid var(--edge2)"><button type="button" id="gSw" style="'+BS+';background:transparent;color:var(--gold);min-height:46px;font-size:16px">Create account</button></div></div>'
++'<div id="gForm" style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px" hidden>'
++'<input id="gName" type="text" autocomplete="name" placeholder="Your name" aria-label="Your name" maxlength="40" style="'+FS+'">'
++'<input id="gMail" type="email" autocomplete="email" inputmode="email" placeholder="Email" aria-label="Email" style="'+FS+'">'
++'<input id="gPass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" style="'+FS+'">'
++'<button type="button" id="gGo" disabled style="'+BS+';background:var(--accent);color:#1b0e09">Sign in</button>'
++'<button type="button" id="gForgot" style="background:none;border:0;color:var(--gold);font:inherit;font-size:14px;padding:6px;cursor:pointer">Forgot password?</button>'
++'<button type="button" id="gBack" style="background:none;border:0;color:var(--muted);font:inherit;font-size:15px;padding:8px;cursor:pointer">‹ Back</button></div>'
++'<p id="gMsg" role="status" style="margin:0;min-height:20px;max-width:330px;font-size:14px;color:var(--gold)"></p>'
++'<p style="margin:0;max-width:300px;font-size:12px;color:var(--muted)">By continuing you agree to be respectful. Abuse is not allowed.</p>';
 document.body.append(gate);
 const gq=id=>gate.querySelector('#'+id);
 const logo=document.querySelector('img.mbBrandLogo');if(logo&&logo.src){gq('gLogo').src=logo.src;gq('gLogo').hidden=false}
-let gateSignIn=null;
-gq('gBtn').onclick=()=>{if(gateSignIn)gateSignIn()};
-const gateErr=e=>{const c=e&&e.code||'';if(/popup-closed|cancelled/.test(c))return gq('gMsg').textContent='';gq('gMsg').textContent=c==='auth/unauthorized-domain'?'This web address is not approved in Firebase yet.':'Sign-in failed ('+(c||e.message)+'). Please try again.'};
+let gMode='home',gHandlers={};
+const gMsg=t=>gq('gMsg').textContent=t||'';
+function gSetMode(m){
+ gMode=m;const up=m==='up',home=m==='home';
+ gq('gHome').style.display=home?'flex':'none';gq('gForm').style.display=home?'none':'flex';
+ gq('gName').hidden=!up;gq('gForgot').hidden=up;
+ gq('gPass').autocomplete=up?'new-password':'current-password';
+ gq('gGo').textContent=up?'Create account':'Sign in';
+ gq('gTag').textContent=home?'Welcome. Sign in or create an account to continue.':up?'Create your account':'Sign in to your account';
+ gMsg('');
+}
+gq('gEmail').onclick=()=>gSetMode('in');
+gq('gSw').onclick=()=>gSetMode('up');
+gq('gBack').onclick=()=>gSetMode('home');
+gq('gGo').onclick=()=>gHandlers.go&&gHandlers.go();
+gq('gBtn').onclick=()=>gHandlers.google&&gHandlers.google();
+gq('gForgot').onclick=()=>gHandlers.forgot&&gHandlers.forgot();
+gq('gPass').addEventListener('keydown',e=>{if(e.key==='Enter')gq('gGo').click()});
+gSetMode('home');
+const gateErr=e=>{const c=e&&e.code||'';
+ const t={'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'Wrong email or password.','auth/email-already-in-use':'That email already has an account. Try signing in.','auth/weak-password':'Use a password with at least 6 characters.','auth/invalid-email':'That email address does not look right.','auth/too-many-requests':'Too many tries. Please wait a little and try again.','auth/network-request-failed':'No internet connection.','auth/operation-not-allowed':'This sign-in method is not turned on yet in Firebase.','auth/unauthorized-domain':'This web address is not approved in Firebase yet.'};
+ if(/popup-closed|cancelled/.test(c))return gMsg('');
+ gMsg(t[c]||'Something went wrong ('+(c||e.message)+'). Please try again.')};
 const anchor=document.getElementById('homeComposer');
 if(anchor){
 const box=document.createElement('section');box.className='section';
 box.innerHTML='<div class="section-title">Shared posts</div><div style="padding:12px"><button type="button" class="kingdom-action" id="swAuth" disabled>Connecting…</button><div id="swWrite" hidden><textarea id="swText" rows="3" maxlength="2000" placeholder="Share with everyone" aria-label="Share with everyone" style="width:100%;margin:10px 0;padding:10px;border-radius:12px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font:inherit"></textarea><button type="button" class="kingdom-action" id="swSend">Post to everyone</button></div><p id="swMsg" role="status" style="color:var(--muted);font-size:13px"></p><div id="swList"></div></div>';
-anchor.before(box);
+
 const $=id=>box.querySelector('#'+id);
 const say=t=>$('swMsg').textContent=t;
 (async()=>{
@@ -5799,17 +5834,38 @@ const say=t=>$('swMsg').textContent=t;
  const auth=U.getAuth(app),db=F.getFirestore(app);
  let stop=null;
  const fail=e=>say('Something went wrong: '+(e.code||e.message));
+ const acc=document.createElement('div');acc.className='section';
+ acc.innerHTML='<div class="section-title">ACCOUNT</div><div class="pref-row"><div class="ico">♙</div><div class="pref-copy"><strong id="accName">Signed in</strong><small id="accMail"></small></div></div><button type="button" class="about-link" id="accOut"><span class="ico">⎋</span>Sign out<span class="arrow">›</span></button>';
+ const brand=document.querySelector('#settings .brand');if(brand)brand.after(acc);
+ acc.querySelector('#accOut').onclick=()=>{if(confirm('Sign out of Mentalic Browz?'))U.signOut(auth).catch(fail)};
  $('swAuth').disabled=false;
- gateSignIn=()=>{gq('gMsg').textContent='';U.signInWithPopup(auth,new U.GoogleAuthProvider()).catch(gateErr)};
- gq('gBtn').disabled=false;gq('gBtn').textContent='Continue with Google';
+ const paint=u=>{if(u){acc.querySelector('#accName').textContent=u.displayName||'Signed in';acc.querySelector('#accMail').textContent=u.email||''}};
+ gHandlers.google=()=>{gMsg('');U.signInWithPopup(auth,new U.GoogleAuthProvider()).catch(gateErr)};
+ gHandlers.go=async()=>{
+  const email=gq('gMail').value.trim(),pw=gq('gPass').value,name=gq('gName').value.trim();
+  if(!email||!pw)return gMsg('Enter your email and password.');
+  if(gMode==='up'&&!name)return gMsg('Enter your name.');
+  gq('gGo').disabled=true;gMsg('');
+  try{
+   if(gMode==='up'){const c=await U.createUserWithEmailAndPassword(auth,email,pw);await U.updateProfile(c.user,{displayName:name});paint(auth.currentUser);U.sendEmailVerification(c.user).catch(()=>{})}
+   else await U.signInWithEmailAndPassword(auth,email,pw);
+  }catch(e){gateErr(e)}
+  gq('gGo').disabled=false;
+ };
+ gHandlers.forgot=async()=>{
+  const email=gq('gMail').value.trim();if(!email)return gMsg('Type your email above first.');
+  try{await U.sendPasswordResetEmail(auth,email);gMsg('If that email has an account, a reset link was sent. Check your inbox and spam.')}catch(e){gateErr(e)}
+ };
+ gq('gBtn').disabled=false;gq('gEmail').disabled=false;gq('gGo').disabled=false;
  $('swAuth').onclick=()=>(auth.currentUser?U.signOut(auth):U.signInWithPopup(auth,new U.GoogleAuthProvider())).catch(fail);
  U.onAuthStateChanged(auth,user=>{
   gate.style.display=user?'none':'flex';
+  acc.hidden=!user;paint(user);
   if(stop){stop();stop=null}
   $('swList').textContent='';say('');
   $('swAuth').textContent=user?'Sign out':'Sign in with Google';
   $('swWrite').hidden=!user;
-  if(!user){say('Sign in to see and share posts.');return}
+  return;
   stop=F.onSnapshot(F.query(F.collection(db,'posts'),F.orderBy('createdAt','desc'),F.limit(50)),snap=>{
    $('swList').textContent='';
    if(snap.empty)say('No posts yet. Write the first one.');else say('');
@@ -5830,7 +5886,7 @@ const say=t=>$('swMsg').textContent=t;
   catch(e){fail(e)}
   $('swSend').disabled=false;
  };
-})().catch(()=>{say('Could not connect. Check your internet and reload.');gq('gMsg').textContent='Could not connect. Check your internet.';gq('gBtn').disabled=false;gq('gBtn').textContent='Try again';gq('gBtn').onclick=()=>location.reload()});
+})().catch(()=>{say('Could not connect. Check your internet and reload.');gMsg('Could not connect. Check your internet.');gq('gGo').disabled=true;gq('gEmail').disabled=true;gq('gBtn').disabled=false;gHandlers.google=()=>location.reload()});
 }
 </script>
 </html>
