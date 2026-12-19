@@ -5956,9 +5956,9 @@ newBtn.onclick=()=>{
  body.append(em,go,res);
  const prevBack=back.onclick;back.onclick=()=>{back.onclick=prevBack;showList()};
  go.onclick=async()=>{
-  const v=em.value.trim();res.textContent='';if(!v)return;go.disabled=true;
-  try{const q=await F.getDocs(F.query(F.collection(db,'users'),F.where('emailHash','==',await sha(v)),F.limit(1)));
-   if(q.empty)res.textContent='No one with that email has joined Mentalic Browz yet. Send them your app link!';
+  const v=em.value.replace(/\s+/g,'').toLowerCase();res.textContent='';if(!v)return;go.disabled=true;const h=await sha(v);
+  try{const q=await F.getDocs(F.query(F.collection(db,'users'),F.where('emailHash','==',h),F.limit(1)));
+   if(q.empty)res.textContent='No one with that email has joined Mentalic Browz yet. Send them your app link! (searched: '+v+', code '+h.slice(0,8)+')';
    else{const d=q.docs[0];
     if(d.id===me.uid)res.textContent='That is your own email.';
     else{const nm=d.data().name||'Member';names[d.id]=nm;res.textContent='';
