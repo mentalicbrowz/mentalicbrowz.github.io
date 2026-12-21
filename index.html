@@ -2876,7 +2876,7 @@ $('mkSell').onclick=()=>openForm(null);
 
 function render(){
  const all=getItems().slice().sort((a,b)=>(a.sold-b.sold)||((b.boosted>Date.now())-(a.boosted>Date.now()))||(b.created-a.created));
- let list=all;
+ let list=all;if(mk.tab==='mine')list=list.filter(i=>!i.remote);
  if(mk.tab==='browse')list=list.filter(i=>!i.sold&&!kingdomStore.get('market_reports',[]).some(r=>r.id===i.id));
  if(mk.cat!=='All')list=list.filter(i=>i.category===mk.cat);
  const q=mk.q.trim().toLowerCase();
@@ -2884,7 +2884,7 @@ function render(){
  if(mk.tab==='saved')list=list.filter(i=>favs().includes(i.id));
  const body=$('mkBody');
  const active=all.filter(i=>!i.sold).length;
- let h='<div class="mk-tabs"><button type="button" data-t="browse" class="'+(mk.tab==='browse'?'on':'')+'">Browse</button><button type="button" data-t="saved" class="'+(mk.tab==='saved'?'on':'')+'">Saved ('+favs().length+')</button><button type="button" data-t="mine" class="'+(mk.tab==='mine'?'on':'')+'">My listings ('+all.length+')</button></div>';
+ let h='<div class="mk-tabs"><button type="button" data-t="browse" class="'+(mk.tab==='browse'?'on':'')+'">Browse</button><button type="button" data-t="saved" class="'+(mk.tab==='saved'?'on':'')+'">Saved ('+favs().length+')</button><button type="button" data-t="mine" class="'+(mk.tab==='mine'?'on':'')+'">My listings ('+all.filter(i=>!i.remote).length+')</button></div>';
  h+='<input class="mk-search" id="mkSearch" type="search" placeholder="Search items, places, categories" value="'+esc(mk.q)+'">';
  h+='<div class="mk-cats">'+['All'].concat(CATS).map(c=>'<button type="button" data-c="'+esc(c)+'" class="'+(mk.cat===c?'on':'')+'">'+esc(c)+'</button>').join('')+'</div>';
  if(!list.length){
@@ -2983,7 +2983,7 @@ function openDetail(id){
  +'</div>';
  det.classList.add('open');
  $('mdBack').onclick=()=>det.classList.remove('open');
- $('mdMsg').onclick=()=>window.kingdomMsgSeller(it);
+ $('mdMsg').onclick=()=>{if(it.remote&&window.__mbOpenDM){det.classList.remove('open');try{$('marketScreen').classList.remove('open')}catch(e){}window.__mbOpenDM(it.uid);return}window.kingdomMsgSeller(it)};
  $('mdFav').onclick=()=>{toggleFav(it.id);openDetail(it.id)};
  $('mdShare').onclick=()=>window.kingdomShareListing(it);
  const gal=$('mdGal'),dots=$('mdDots');
@@ -2992,7 +2992,9 @@ function openDetail(id){
  $('mdSold').onclick=()=>{const a=getItems(),i=a.findIndex(x=>x.id===id);if(i<0)return;a[i].sold=!a[i].sold;if(!setItems(a))return;render();openDetail(id);toast(a[i].sold?'Marked as sold.':'Back on sale.')};
  $('mdEdit').onclick=()=>openForm(id);
  $('mdDel').onclick=()=>{if(!confirm('Move this listing to Recently deleted? You can restore it for 30 days.'))return;if(!window.kingdomTrashAdd({type:'listing',item:it}))return;setItems(getItems().filter(x=>x.id!==id));det.classList.remove('open');render();toast('Listing deleted.')};
+ if(it.remote){['mdSold','mdEdit'].forEach(k=>{const e=$(k);if(e)e.style.display='none'});const d=$('mdDel');if(d){d.textContent='Report';d.style.display='';d.onclick=()=>{if(confirm('Report this listing?'))window.__mbReportListing&&window.__mbReportListing(it)}}}
 }
+window.__mbMkRender=()=>{try{render()}catch(e){}};
 window.kingdomOpenListing=openDetail;
 /* menu entry */
 (function(){
@@ -5919,7 +5921,7 @@ function ensureLocal(cid,other){let c=chats.find(x=>x.cid===cid);if(!c){c={id:'o
 function watchMsgs(c){if(msgSubs.has(c.cid))return;
  msgSubs.set(c.cid,F.onSnapshot(F.query(F.collection(db,'chats',c.cid,'messages'),F.orderBy('createdAt','asc'),F.limitToLast(100)),snap=>{
   const have=new Set(c.messages.map(m=>m.rid).filter(Boolean));let add=false;const first=!c._init;c._init=true;const fresh=[];
-  snap.forEach(d=>{if(have.has(d.id))return;const x=d.data();c.messages.push({rid:d.id,from:x.from===me.uid?'me':'them',text:x.text||'',time:timeOf(x.createdAt)});add=true;if(x.from!==me.uid)fresh.push(x.text||'')});
+  snap.forEach(d=>{if(have.has(d.id))return;const x=d.data();const mm={rid:d.id,from:x.from===me.uid?'me':'them',text:x.text||'',time:timeOf(x.createdAt)};if(x.img){mm.kind='image';mm.data=x.img;mm.name='Photo'}else if(x.aud){mm.kind='audio';mm.data=x.aud;mm.name='Voice message'}c.messages.push(mm);add=true;if(x.from!==me.uid)fresh.push(x.text||(x.img?'📷 Photo':x.aud?'🎤 Voice message':''))});
   if(!first&&fresh.length&&activeChatId!==c.id){try{kingdomAddNotification('New message',(c.name||'Someone')+': '+fresh[fresh.length-1].slice(0,60))}catch(e){}}
   if(add){persistChats();refreshChats()}},()=>{}))}
 function startChats(u){
@@ -5929,16 +5931,20 @@ function startChats(u){
 const _sc=window.saveChats;
 window.saveChats=function(){const r=_sc.apply(this,arguments);try{pushUnsent()}catch(e){}return r};
 let warned=false;
+const say=t=>{try{toast(t)}catch(e){}};
 function pushUnsent(){if(!me)return;
- for(const c of chats){if(!c.online)continue;
-  for(const m of c.messages){if(m.rid||m.from||m.skip)continue;
-   const text=(m.text||'').trim().slice(0,2000);
-   if(m.kind||!text){m.skip=true;if(!warned&&m.kind){warned=true;try{toast('Photos, voice, video and files stay on this device for now.')}catch(e){}}continue}
-   const ref=F.doc(F.collection(db,'chats',c.cid,'messages'));m.rid=ref.id;
-   const b=F.writeBatch(db);b.set(ref,{from:me.uid,text,createdAt:F.serverTimestamp()});
-   b.update(F.doc(db,'chats',c.cid),{lastText:text.slice(0,80),lastAt:F.serverTimestamp(),lastFrom:me.uid});
-   b.commit().catch(e=>{m.rid=null;m.failed=true;persistChats();try{toast('Message not delivered ('+(e.code||e.message)+')')}catch(x){}})}}
+ for(const c of chats){if(!c.online)continue;for(const m of c.messages){if(m.rid||m.from||m.skip||m.sending)continue;sendMsg(c,m)}}
  persistChats()}
+async function sendMsg(c,m){m.sending=true;
+ try{const d={from:me.uid,text:(m.text||'').trim().slice(0,2000),createdAt:F.serverTimestamp()};
+  if(m.kind==='image'){const im=await shrinkUrl(m.data);if(!im){m.skip=true;say('This photo is too large to send. It stays on this device.');return}d.img=im}
+  else if(m.kind==='audio'){if(!m.data||m.data.length>110000){m.skip=true;say('Voice notes longer than about 15 seconds stay on this device.');return}d.aud=m.data}
+  else if(m.kind){m.skip=true;if(!warned){warned=true;say('Videos and files stay on this device for now.')}return}
+  if(!d.text&&!d.img&&!d.aud){m.skip=true;return}
+  const ref=F.doc(F.collection(db,'chats',c.cid,'messages'));m.rid=ref.id;persistChats();
+  const bt=F.writeBatch(db);bt.set(ref,d);bt.update(F.doc(db,'chats',c.cid),{lastText:(d.text||(d.img?'📷 Photo':'🎤 Voice message')).slice(0,80),lastAt:F.serverTimestamp(),lastFrom:me.uid});
+  bt.commit().catch(e=>{m.rid=null;m.failed=true;persistChats();say('Message not delivered ('+(e.code||e.message)+')')})
+ }finally{m.sending=false}}
 async function startChat(uid){
  if(!me||uid===me.uid)return;const cid=[me.uid,uid].sort().join('_');
  if(!chats.find(x=>x.cid===cid)){try{await F.setDoc(F.doc(db,'chats',cid),{members:[me.uid,uid].sort(),createdAt:F.serverTimestamp()})}catch(e){alert('Could not start chat ('+(e.code||e.message)+')');return}}
@@ -5971,13 +5977,13 @@ function publish(kind,arr){
   F.setDoc(ref,d).catch(e=>{it.rid=null;try{toast('Not shared online ('+(e.code||e.message)+')')}catch(x){}})}
  for(const r of known[kind])if(!cur.has(r))F.deleteDoc(F.doc(db,col,r)).catch(()=>{});
  known[kind]=cur;if(dirty)persist(kind,arr)}
-kingdomStore.set=function(k,v){const r=rawSet(k,k==='posts'&&Array.isArray(v)?v.filter(p=>!p.remote):v);
- try{if(r&&k==='posts'&&Array.isArray(v)){syncReactions();syncComments();setTimeout(()=>{try{publish('posts',kingdomPosts)}catch(e){}},400)}else if(r&&k==='statuses'&&Array.isArray(v))publish('statuses',v)}catch(e){}return r};
+kingdomStore.set=function(k,v){const r=rawSet(k,(k==='posts'||k==='market')&&Array.isArray(v)?v.filter(p=>!p.remote):v);
+ try{if(r&&k==='posts'&&Array.isArray(v)){syncReactions();syncComments();setTimeout(()=>{try{publish('posts',kingdomPosts)}catch(e){}},400)}else if(r&&k==='statuses'&&Array.isArray(v))publish('statuses',v);else if(r&&k==='market'&&Array.isArray(v))publishMarket(v)}catch(e){}return r};
 async function shrinkFor(f){try{return await photo(f)}catch(e){return null}}
 const _ssm=window.saveStatusMedia;window.saveStatusMedia=async function(f){const m=await _ssm.apply(this,arguments);if(m&&f&&/^image\//.test(f.type))m.online=await shrinkFor(f);return m};
 const _skv=window.saveKingdomReelVideo;if(typeof _skv==='function')window.saveKingdomReelVideo=async function(f){const m=await _skv.apply(this,arguments);if(m&&f&&/^image\//.test(f.type))m.online=await shrinkFor(f);return m};
 function markOld(u){const key='mb_sync_'+u.uid;if(localStorage.getItem(key))return;
- for(const p of kingdomPosts)if(!p.rid)p.noSync=true;for(const s of kingdomStatuses)if(!s.rid&&!isRemote(s))s.noSync=true;rawSet('posts',kingdomPosts);rawSet('statuses',kingdomStatuses);localStorage.setItem(key,'1')}
+ for(const p of kingdomPosts)if(!p.rid)p.noSync=true;for(const s of kingdomStatuses)if(!s.rid&&!isRemote(s))s.noSync=true;rawSet('posts',kingdomPosts);rawSet('statuses',kingdomStatuses);const mk0=get0('market',[]);mk0.forEach(i=>{if(!i.rid)i.noSync=true});rawSet('market',mk0);localStorage.setItem(key,'1')}
 let unUp=null;
 function startUpdates(u){
  unUp=F.onSnapshot(F.query(F.collection(db,'updates'),F.where('createdAt','>=',F.Timestamp.fromMillis(Date.now()-864e5)),F.orderBy('createdAt','desc'),F.limit(60)),snap=>{
@@ -6011,6 +6017,29 @@ function startMeet(u){let first=true,firstC=true;
   if(!firstC){inc.filter(i=>!S.incoming.includes(i)).forEach(i=>nameOf(i.slice(2)).then(n=>notify('Friend request',n+' sent you a friend request.')));fr.filter(i=>S.sent.includes(i)).forEach(i=>nameOf(i.slice(2)).then(n=>notify('Friend request accepted',n+' accepted your request.')))}
   firstC=false;S.sent=S.sent.filter(i=>!isU(i)).concat(sent);S.incoming=S.incoming.filter(i=>!isU(i)).concat(inc);S.friends=S.friends.filter(i=>!isU(i)).concat(fr);a.save();a.draw()},()=>{})}
 
+
+/* ===== Marketplace: your own screen, made online ===== */
+const remoteMarket=[],mkSig=new Map();let mkKnown=new Set(),unMk=null;
+const get0=kingdomStore.get.bind(kingdomStore);
+kingdomStore.get=function(k,d){const v=get0(k,d);return k==='market'&&Array.isArray(v)?v.concat(remoteMarket):v};
+const mkSigOf=i=>JSON.stringify([i.title,i.price,i.cur,i.category,i.cond,i.desc,i.location,i.contact,!!i.sold,((i.photos||[])[0]||'').length]);
+const mkFields=i=>({title:String(i.title||'').slice(0,80),price:Number(i.price)||0,cur:i.cur||'',category:i.category||'Other',cond:i.cond||'',desc:(i.desc||'').slice(0,1000),location:(i.location||'').slice(0,60),contact:(i.contact||'').slice(0,100),sold:!!i.sold});
+async function publishMarket(arr){if(!me)return;const cur=new Set();let dirty=false;
+ for(const it of arr){if(it.remote)continue;
+  if(it.rid){cur.add(it.rid);if(mkSig.get(it.rid)!==mkSigOf(it)){mkSig.set(it.rid,mkSigOf(it));F.updateDoc(F.doc(db,'listings',it.rid),mkFields(it)).catch(e=>say('Listing not updated online ('+(e.code||e.message)+')'))}continue}
+  if(it.noSync||!it.title)continue;
+  const ref=F.doc(F.collection(db,'listings'));it.rid=ref.id;cur.add(ref.id);dirty=true;
+  const d=Object.assign({uid:me.uid,name:(it.seller||me.displayName||'Member').slice(0,60)},mkFields(it),{createdAt:F.serverTimestamp()});
+  const p0=(it.photos||[])[0];if(p0&&/^data:image/.test(p0)){const im=await shrinkUrl(p0);if(im)d.img=im}
+  mkSig.set(ref.id,mkSigOf(it));F.setDoc(ref,d).catch(e=>{it.rid=null;say('Listing not shared online ('+(e.code||e.message)+')')})}
+ for(const r of mkKnown)if(!cur.has(r))F.deleteDoc(F.doc(db,'listings',r)).catch(()=>{});
+ mkKnown=cur;if(dirty)rawSet('market',arr.filter(i=>!i.remote))}
+function startMarket(u){
+ unMk=F.onSnapshot(F.query(F.collection(db,'listings'),F.orderBy('createdAt','desc'),F.limit(60)),snap=>{
+  const mine=new Set(get0('market',[]).filter(i=>i.rid).map(i=>i.rid));remoteMarket.length=0;
+  snap.forEach(d=>{if(mine.has(d.id))return;const x=d.data();remoteMarket.push({id:'mr_'+d.id,rid:d.id,remote:true,uid:x.uid,seller:x.name||'Member',title:x.title||'',price:x.price||0,cur:x.cur||'',category:x.category||'Other',cond:x.cond||'',desc:x.desc||'',location:x.location||'',contact:x.contact||'',photos:x.img?[x.img]:[],created:x.createdAt&&x.createdAt.toMillis?x.createdAt.toMillis():Date.now(),sold:!!x.sold})});
+  try{window.__mbMkRender&&window.__mbMkRender()}catch(e){}},()=>{})}
+window.__mbReportListing=async it=>{if(!me||!it||!it.rid)return;try{await F.addDoc(F.collection(db,'reports'),{uid:me.uid,path:'listings/'+it.rid,createdAt:F.serverTimestamp()});toast('Thank you. We will review it.')}catch(e){}};
 /* ===== Home Feed: everyone's posts shown in your own post cards ===== */
 const lastMine=new Map(),theirCount=new Map(),cmSubs=new Map();let unPosts=null,firstP=true;
 const rxMap=(x,uid)=>Object.keys(x.reactions||{}).filter(k=>k!==uid).map(k=>({user:'u_'+k,type:x.reactions[k]}));
@@ -6041,10 +6070,11 @@ function startPosts(u){firstP=true;
   kingdomPosts.sort((a,b2)=>(b2.created||0)-(a.created||0));firstP=false;watchComments(ids.slice(0,15));persist('posts',kingdomPosts);try{renderHome()}catch(e){}},()=>{})}
 window.__mbReportPost=async p=>{if(!me||!p||!p.rid)return;try{await F.addDoc(F.collection(db,'reports'),{uid:me.uid,path:'posts/'+p.rid,createdAt:F.serverTimestamp()})}catch(e){}};
 U.onAuthStateChanged(auth,u=>{
- me=u;if(unPosts){unPosts();unPosts=null}cmSubs.forEach(f=>f());cmSubs.clear();if(unMeet){unMeet();unMeet=null}if(unConn){unConn();unConn=null}if(unChats){unChats();unChats=null}if(unUp){unUp();unUp=null}msgSubs.forEach(f=>f());msgSubs.clear();
- if(!u){for(let i=kingdomPosts.length-1;i>=0;i--)if(kingdomPosts[i].remote)kingdomPosts.splice(i,1);try{renderHome()}catch(e){}const ma=A();if(ma){const S=ma.S;S.custom=(S.custom||[]).filter(p=>!p.remote);for(const k of ['sent','incoming','friends'])S[k]=S[k].filter(i=>!isU(i));ma.save()}const keep=chats.filter(c=>!c.online);chats.splice(0,chats.length,...keep);persistChats();const m2=kingdomStatuses.filter(s=>!isRemote(s));kingdomStatuses.splice(0,kingdomStatuses.length,...m2);rawSet('statuses',kingdomStatuses);refreshChats();try{renderUpdates()}catch(e){}return}
+ me=u;if(unMk){unMk();unMk=null}if(unPosts){unPosts();unPosts=null}cmSubs.forEach(f=>f());cmSubs.clear();if(unMeet){unMeet();unMeet=null}if(unConn){unConn();unConn=null}if(unChats){unChats();unChats=null}if(unUp){unUp();unUp=null}msgSubs.forEach(f=>f());msgSubs.clear();
+ if(!u){remoteMarket.length=0;try{window.__mbMkRender&&window.__mbMkRender()}catch(e){}for(let i=kingdomPosts.length-1;i>=0;i--)if(kingdomPosts[i].remote)kingdomPosts.splice(i,1);try{renderHome()}catch(e){}const ma=A();if(ma){const S=ma.S;S.custom=(S.custom||[]).filter(p=>!p.remote);for(const k of ['sent','incoming','friends'])S[k]=S[k].filter(i=>!isU(i));ma.save()}const keep=chats.filter(c=>!c.online);chats.splice(0,chats.length,...keep);persistChats();const m2=kingdomStatuses.filter(s=>!isRemote(s));kingdomStatuses.splice(0,kingdomStatuses.length,...m2);rawSet('statuses',kingdomStatuses);refreshChats();try{renderUpdates()}catch(e){}return}
  window.__mbSaveProfile(u);markOld(u);
  known.posts=new Set(kingdomPosts.filter(p=>p.rid).map(p=>p.rid));known.statuses=new Set(kingdomStatuses.filter(s=>s.rid&&!isRemote(s)).map(s=>s.rid));
- startChats(u);startUpdates(u);startMeet(u);startPosts(u)});
+ {const m0=get0('market',[]);mkKnown=new Set(m0.filter(i=>i.rid).map(i=>i.rid));m0.forEach(i=>{if(i.rid)mkSig.set(i.rid,mkSigOf(i))})}
+ startChats(u);startUpdates(u);startMeet(u);startPosts(u);startMarket(u)});
 </script>
 </html>
