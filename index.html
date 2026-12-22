@@ -5914,7 +5914,7 @@ const st=document.createElement('style');st.textContent='.chat-bubble.them{align
 const area=document.getElementById('chatMessages');
 if(area)new MutationObserver(()=>{const c=chats.find(x=>x.id===activeChatId);if(!c||!c.online)return;area.querySelectorAll('.chat-bubble').forEach(b=>{const m=c.messages[+b.dataset.messageIndex];if(m&&m.from==='them')b.classList.add('them')})}).observe(area,{childList:true});
 const notice=document.querySelector('#chatView .chat-notice'),noticeOld=notice&&notice.textContent;
-const _oc=window.openChat;window.openChat=function(id){const r=_oc.apply(this,arguments);try{const c=chats.find(x=>x.id===id);if(notice)notice.textContent=c&&c.online?'Text messages are delivered online. Photos, voice, video and calls stay on this device for now.':noticeOld;const p=document.querySelector('#chatView .chat-presence');if(p)p.textContent=c&&c.online?'● Online conversation':'● One-to-one conversation'}catch(e){}return r};
+const _oc=window.openChat;window.openChat=function(id){const r=_oc.apply(this,arguments);try{const c=chats.find(x=>x.id===id);if(notice)notice.textContent=c&&c.online?'Messages, photos and voice notes are delivered online. Videos and calls are not available yet.':noticeOld;const p=document.querySelector('#chatView .chat-presence');if(p)p.textContent=c&&c.online?'● Online conversation':'● One-to-one conversation'}catch(e){}return r};
 /* ===== chats ===== */
 const msgSubs=new Map();let unChats=null,shown=false;
 function ensureLocal(cid,other){let c=chats.find(x=>x.cid===cid);if(!c){c={id:'on_'+cid,cid,peer:other,online:true,name:names[other]||'…',messages:[]};chats.unshift(c);persistChats()}return c}
@@ -5938,7 +5938,7 @@ function pushUnsent(){if(!me)return;
 async function sendMsg(c,m){m.sending=true;
  try{const d={from:me.uid,text:(m.text||'').trim().slice(0,2000),createdAt:F.serverTimestamp()};
   if(m.kind==='image'){const im=await shrinkUrl(m.data);if(!im){m.skip=true;say('This photo is too large to send. It stays on this device.');return}d.img=im}
-  else if(m.kind==='audio'){if(!m.data||m.data.length>110000){m.skip=true;say('Voice notes longer than about 15 seconds stay on this device.');return}d.aud=m.data}
+  else if(m.kind==='audio'){if(!m.data||m.data.length>110000){m.skip=true;say('This voice note is too long to send online. It stays on this device.');return}d.aud=m.data}
   else if(m.kind){m.skip=true;if(!warned){warned=true;say('Videos and files stay on this device for now.')}return}
   if(!d.text&&!d.img&&!d.aud){m.skip=true;return}
   const ref=F.doc(F.collection(db,'chats',c.cid,'messages'));m.rid=ref.id;persistChats();
@@ -6076,5 +6076,53 @@ U.onAuthStateChanged(auth,u=>{
  known.posts=new Set(kingdomPosts.filter(p=>p.rid).map(p=>p.rid));known.statuses=new Set(kingdomStatuses.filter(s=>s.rid&&!isRemote(s)).map(s=>s.rid));
  {const m0=get0('market',[]);mkKnown=new Set(m0.filter(i=>i.rid).map(i=>i.rid));m0.forEach(i=>{if(i.rid)mkSig.set(i.rid,mkSigOf(i))})}
  startChats(u);startUpdates(u);startMeet(u);startPosts(u);startMarket(u)});
+</script>
+<script id="mb-voice">
+(function(){
+const MAXS=45,old=document.getElementById('composerAction');if(!old)return;
+const btn=old.cloneNode(true);old.replaceWith(btn);
+btn.style.cssText+=';touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none';
+btn.addEventListener('contextmenu',e=>e.preventDefault());
+const css=document.createElement('style');css.textContent='#mbVoiceBar{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 74px);z-index:2147480000;display:none;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:var(--panel,#351d13);color:var(--text,#f7e6d0);border:1px solid var(--edge,#c99b67);box-shadow:0 8px 24px #000a;font:inherit}#mbVoiceBar .dot{width:12px;height:12px;border-radius:50%;background:#e5484d;animation:mbp 1s infinite}@keyframes mbp{50%{opacity:.25}}#mbVoiceBar .hint{flex:1;color:var(--muted,#c9ad91);font-size:14px;text-align:center}#mbVoiceBar.cancel .hint{color:#ff6b6b;font-weight:700}#mbVoiceBar button{min-height:40px;border-radius:20px;border:1px solid var(--edge,#c99b67);background:transparent;color:var(--text,#f7e6d0);font:inherit;padding:0 14px}#mbVoiceBar button.go{background:var(--accent,#d8a66b);color:#1b0e09;font-weight:700}';css.textContent+='body:has(#chatView.active) #mbFab{display:none!important}';document.head.append(css);
+const bar=document.createElement('div');bar.id='mbVoiceBar';bar.setAttribute('role','status');
+bar.innerHTML='<span class="dot"></span><strong id="mbVt">0:00</strong><span class="hint" id="mbVh">‹ Slide to cancel · Slide up to lock</span><span id="mbVl" style="display:none;gap:8px"><button type="button" id="mbVc">Delete</button><button type="button" class="go" id="mbVs">Send</button></span>';
+document.body.append(bar);
+const $=id=>document.getElementById(id);let st=null;
+const say=t=>{try{toast(t)}catch(e){}};
+const mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function ui(on){bar.style.display=on?'flex':'none';btn.classList.toggle('recording',on);if(!on){bar.classList.remove('cancel');$('mbVh').style.display='';$('mbVh').textContent='‹ Slide to cancel · Slide up to lock';$('mbVl').style.display='none'}}
+function cleanup(){if(!st)return;clearInterval(st.tick);try{st.stream&&st.stream.getTracks().forEach(t=>t.stop())}catch(e){}ui(false)}
+function finish(send){const s=st;if(!s||!s.rec)return;st=null;const dur=Date.now()-s.t0;clearInterval(s.tick);
+ s.rec.onstop=()=>{try{s.stream.getTracks().forEach(t=>t.stop())}catch(e){}ui(false);
+  if(!send)return;if(dur<1000){say('Hold the button to record, then release to send.');return}
+  const blob=new Blob(s.chunks,{type:s.rec.mimeType||'audio/webm'});if(blob.size<800){say('Nothing was recorded. Check your microphone.');return}
+  const rd=new FileReader();rd.onload=()=>{const c=chats.find(x=>x.id===activeChatId);if(!c)return;c.messages.push({kind:'audio',data:rd.result,name:'Voice message',time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})});if(!saveChatsSafe())return;renderMessages();renderChats()};rd.readAsDataURL(blob)};
+ try{s.rec.state!=='inactive'?s.rec.stop():s.rec.onstop()}catch(e){ui(false)}}
+async function begin(e){
+ if(st||$('chatMessage').value.trim())return;e.preventDefault();
+ const my={x0:e.clientX,y0:e.clientY,pid:e.pointerId,locked:false,cancel:false,rec:null,wait:true,lifted:false};st=my;
+ try{btn.setPointerCapture&&btn.setPointerCapture(e.pointerId)}catch(x){}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){st=null;say('Voice recording is not supported in this browser. Try Chrome.');return}
+ let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+ catch(err){st=null;say('Microphone is blocked. Allow it in your browser or phone settings, then try again.');return}
+ if(st!==my){stream.getTracks().forEach(t=>t.stop());return}
+ if(my.lifted){stream.getTracks().forEach(t=>t.stop());st=null;say('Microphone allowed. Now press and hold the button to record.');return}
+ my.wait=false;my.stream=stream;my.chunks=[];
+ let opts={audioBitsPerSecond:12000};for(const m of ['audio/webm;codecs=opus','audio/mp4','audio/webm']){if(MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m)){opts.mimeType=m;break}}
+ try{my.rec=new MediaRecorder(stream,opts)}catch(x){try{my.rec=new MediaRecorder(stream)}catch(y){cleanup();st=null;say('Could not start recording on this device.');return}}
+ my.rec.ondataavailable=ev=>{if(ev.data&&ev.data.size)my.chunks.push(ev.data)};
+ my.rec.start(250);my.t0=Date.now();try{navigator.vibrate&&navigator.vibrate(25)}catch(x){}
+ ui(true);$('mbVt').textContent='0:00';
+ my.tick=setInterval(()=>{const sec=Math.floor((Date.now()-my.t0)/1000);$('mbVt').textContent=mmss(sec);if(sec>=MAXS){say('Voice notes are limited to '+MAXS+' seconds.');finish(true)}},300);
+ if(my.lifted&&!my.locked)finish(!my.cancel)}
+function move(e){if(!st||st.pid!==e.pointerId||st.wait||st.locked)return;const dx=e.clientX-st.x0,dy=e.clientY-st.y0;
+ if(dy<-70){st.locked=true;$('mbVh').style.display='none';$('mbVl').style.display='inline-flex';bar.classList.remove('cancel');return}
+ st.cancel=dx<-80;bar.classList.toggle('cancel',st.cancel);$('mbVh').textContent=st.cancel?'Release to cancel':'‹ Slide to cancel · Slide up to lock'}
+function up(e){if(!st||st.pid!==e.pointerId)return;st.lifted=true;if(st.wait)return;if(st.locked)return;finish(!st.cancel)}
+btn.addEventListener('pointerdown',begin);btn.addEventListener('pointermove',move);btn.addEventListener('pointerup',up);btn.addEventListener('pointercancel',up);
+$('mbVc').onclick=()=>finish(false);$('mbVs').onclick=()=>finish(true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&st&&st.rec)finish(false)});
+})();
 </script>
 </html>
